@@ -1,0 +1,81 @@
+#Instructions
+
+#where are you?
+pwd
+
+#start interactive session
+qsub -I -l select=1:ncpus=8:mem=16gb:scratch_local=10gb -l walltime=6:00:00
+
+#download data from the European Nucleotide Archive - Heliconius sapho male ERR12713930 and female ERR12713931 Illumina reads 
+# wget ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR127/030/ERR12713930/ERR12713930_1.fastq.gz
+# wget ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR127/030/ERR12713930/ERR12713930_2.fastq.gz
+#if we all try to download the same data at once, download speed drops so instead, download sample data from my GitHub repository
+
+#download a 50K read sample from GitHub
+
+#load fastqc module and perform quality check
+module load fastqc/0.11.9-gcc-10.2.1-duxu5be
+fastqc ERR12713930_50k_1.fastq ERR12713930_50k_2.fastq
+module unload fastqc/0.11.9-gcc-10.2.1-duxu5be
+
+#load cutadapt module and run it
+module add python27-modules/gcc
+
+/software/python27-modules/software/python-2.7.6/gcc/bin/cutadapt \
+-j 0 \
+-b "file:$PWD/adapters.fasta" \
+-B "file:$PWD/adapters.fasta" \
+--nextseq-trim=10 \
+--length=100 \
+--minimum-length=100 \
+-o ERR12713930_filt_R1.fastq.gz \
+-p ERR12713930_filt_R2.fastq.gz \
+ERR12713930_50k_1.fastq  ERR12713930_50k_2.fastq
+
+module unload python27-modules/gcc
+
+#perform quality check of filtered reads
+module load fastqc/0.11.9-gcc-10.2.1-duxu5be
+fastqc ERR12713930_filt_R1.fastq.gz ERR12713930_filt_R2.fastq.gz
+module unload fastqc/0.11.9-gcc-10.2.1-duxu5be
+
+#download, decompress and compile seqtk v1.2 
+wget https://github.com/lh3/seqtk/archive/refs/tags/v1.2.tar.gz
+tar -xvzf v1.2.tar.gz
+cd seqtk-1.2/
+make
+
+#randomly sample 10000 reads from each forward and revers read file, make sure the seed is the same for both!
+zcat ERR12713930_filt_R1.fastq.gz | $PWD/seqtk-1.2/seqtk sample -s 10 - 10000 | gzip -c > ERR12713930_filt_sample_R1.fastq.gz
+zcat ERR12713930_filt_sample_R1.fastq.gz | grep "^@" | wc -l
+
+zcat ERR12713930_filt_R2.fastq.gz | $PWD/seqtk-1.2/seqtk sample -s 10 - 10000 | gzip -c > ERR12713930_filt_sample_R2.fastq.gz
+zcat ERR12713930_filt_sample_R2.fastq.gz | grep "^@" | wc -l
+
+#modify IDs - we are adding /1 to forward and /2 to reverse reads
+zcat ERR12713930_filt_sample_R1.fastq.gz | sed '/^@/ s/$/\/1/' | gzip -c > ERR12713930_filt_sample_ed_R1.fastq.gz
+zcat ERR12713930_filt_sample_ed_R1.fastq.gz | head -n1
+
+zcat ERR12713930_filt_sample_R2.fastq.gz | sed '/^@/ s/$/\/2/' | gzip -c > ERR12713930_filt_sample_ed_R2.fastq.gz
+zcat ERR12713930_filt_sample_ed_R2.fastq.gz | head -n1
+
+#interleave forward and reverse reads 
+$PWD/seqtk-1.2/seqtk mergepe ERR12713930_filt_sample_ed_R1.fastq.gz ERR12713930_filt_sample_ed_R2.fastq.gz | gzip > ERR12713930_filt_sample_ed_12.fastq.gz
+zcat ERR12713930_filt_sample_ed_12.fastq.gz | grep "^@" | head -n4
+
+#convert fastq to fasta format
+$PWD/seqtk-1.2/seqtk seq -A ERR12713930_filt_sample_ed_12.fastq.gz > ERR12713930_filt_sample_ed_12.fasta
+head ERR12713930_filt_sample_ed_12.fasta
+
+#tag individual samples for comparative RepeatExplorer (RE) analysis
+sed 's/^>/>M1_/' ERR12713930_filt_sample_ed_12.fasta > ERR12713930_filt_sample_ed_M1_12.fasta
+head -n4 ERR12713930_filt_sample_ed_M1_12.fasta
+
+#concatenate all samples for comparative RE analysis
+cat ERR12713930_filt_sample_ed_M1_12.fasta ERR12713931_filt_sample_ed_F1_12.fasta > sapho_M1F1_20Keach.fasta
+grep ">" sapho_M1F1_20Keach.fasta | wc -l
+
+#copy or link the input fasta to the 03_clustering directory; read, interpret and run RE_clustering.sh; check the resulting batch script
+ln -s ../02_prep/sapho_M1F1_20Keach.fasta .
+bash $PWD/RE_clustering.sh $PWD/sapho_M1F1_20Keach.fasta 2
+less RE_20260204.0128/RE_clustering.pbs
