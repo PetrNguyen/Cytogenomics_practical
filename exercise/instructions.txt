@@ -11,7 +11,8 @@ qsub -I -l select=1:ncpus=8:mem=16gb:scratch_local=10gb -l walltime=6:00:00
 # wget ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR127/030/ERR12713930/ERR12713930_2.fastq.gz
 #if we all try to download the same data at once, download speed drops so instead, download sample data from my GitHub repository
 
-#download a 50K read sample from GitHub
+#download the GitHub repo with a 50K read sample
+git clone https://github.com/PetrNguyen/Cytogenomics_practical.git
 
 #load fastqc module and perform quality check
 module load fastqc/0.11.9-gcc-10.2.1-duxu5be
